@@ -1656,7 +1656,7 @@ function watchPage(title, inner) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title><style>
-*{margin:0;padding:0;box-sizing:border-box}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{background:#000;color:#fff;font:16px/1.35 -apple-system,system-ui,sans-serif;padding:10px 9px 22px}
 h1{font-size:15px;font-weight:600;color:#F0A81E;letter-spacing:.02em}
 .sub{font-size:12px;color:#8b949e;margin-bottom:10px}
@@ -1666,19 +1666,29 @@ li:first-child{border-top:0}
 .n{font-size:12px;color:#8b949e}
 .court{font-size:12px;color:#F0A81E;font-weight:600}
 .who{font-size:16px;font-weight:600;word-wrap:break-word}
-.vs{font-size:12px;color:#8b949e;margin:1px 0}
+.vs{font-size:15px;color:#8b949e;margin-top:2px}
 .sit{color:#8b949e;font-size:14px;margin-bottom:5px}
-.trow{display:flex;align-items:stretch;border-radius:8px;margin-bottom:5px;overflow:hidden;background:#0a0a0a}
+.trow{display:flex;align-items:stretch;border-radius:12px;margin-bottom:8px;overflow:hidden;background:#0a0a0a}
 .trow.mine{background:#141008}
 .trow.dim{opacity:.55}
 .tbar{width:4px;flex-shrink:0;background:#23262b}
 .trow.mine .tbar{background:#F0A81E}
-.trow .info{padding:7px 9px;flex:1}
-.trow:not(.mine) .who{font-size:12px;font-weight:400;color:#9aa0a6}
-nav{display:flex;gap:8px;margin-top:14px}
+.trow .info{padding:6px 10px;flex:1}
+.trow .who{font-size:20px;font-weight:600;word-wrap:break-word}
+.trow.mine .who{font-size:24px;font-weight:700}
+.trow.mine .vs{font-size:17px;color:#9aa0a6}
+#courts{margin-bottom:96px}
+#footer{position:fixed;left:0;right:0;bottom:0;background:#000;border-top:1px solid #1b1f23;
+  padding:8px 9px calc(env(safe-area-inset-bottom,0px) + 8px)}
+#subsbar{font-size:13px;font-weight:700;color:#F0A81E;margin-bottom:8px}
+#subsbar:empty{display:none;margin-bottom:0}
+nav{display:flex;gap:8px}
 nav a,.alt{flex:1;display:block;text-align:center;padding:11px 6px;background:#1b1f23;color:#fff;
-  border-radius:9px;text-decoration:none;font-size:14px;font-weight:600}
+  border-radius:9px;text-decoration:none;font-size:14px;font-weight:600;
+  transition:transform .08s ease,background-color .08s ease}
+nav a:active,.alt:active{transform:scale(.94);background:#2f343b}
 nav a.off{color:#4b5158}
+nav a.off:active{transform:none;background:#1b1f23}
 .alt{margin-top:8px;background:#23262b}
 </style></head><body>${inner}</body></html>`;
 }
@@ -1748,9 +1758,11 @@ async function handleWatchView(c) {
     const roundNo = clampRound(c.req.query('r'), total);
     const meKey = watchNameKey(me);
     const nameOrYou = (n) => (meKey && watchNameKey(n) === meKey ? 'You' : escapeHtml(n));
-    // Ticket-stub rows: mine gets its own two-line card (team / vs opponents),
-    // everyone else collapses to one muted line -- all courts stay visible,
-    // but the eye only has to work for the one that matters.
+    // Ticket-stub cards: every court gets the same two-line team/vs-opponents
+    // treatment (not just mine collapsed to one muted line), so the roster
+    // stays readable at a glance and scales to any number of courts by
+    // scrolling the page -- the amber bar + larger type is what marks mine,
+    // not a different, denser layout for everyone else.
     //
     // All rounds are pre-rendered here and shipped in one response; Prev/Next
     // swap between them with inline JS instead of reloading from the server --
@@ -1758,22 +1770,27 @@ async function handleWatchView(c) {
     const roundBlocks = schedule.rounds.map((round) => {
       const rows = watchSelfCourtRows(round, me);
       const hasMine = rows.some((r) => r.mine);
-      const subs = Array.isArray(round.subs) ? round.subs : [];
       return rows.map((r) => {
         const aText = r.a.map(nameOrYou).join(' + ');
         const bText = r.b.map((n) => escapeHtml(n)).join(' + ');
-        if (r.mine) {
-          return `<div class="trow mine"><div class="tbar"></div>`
-            + `<div class="info"><div class="who">${aText}</div><div class="vs">vs ${bText}</div></div></div>`;
-        }
-        return `<div class="trow${hasMine ? ' dim' : ''}"><div class="tbar"></div>`
-          + `<div class="info"><div class="who">${aText} vs ${bText}</div></div></div>`;
-      }).join('') + (subs.length ? `<div class="sit">Sitting out: ${subs.map(nameOrYou).join(', ')}</div>` : '');
+        const cls = r.mine ? 'trow mine' : `trow${hasMine ? ' dim' : ''}`;
+        return `<div class="${cls}"><div class="tbar"></div>`
+          + `<div class="info"><div class="who">${aText}</div><div class="vs">vs ${bText}</div></div></div>`;
+      }).join('');
+    });
+    // Sitting-out is pinned above Prev/Next instead of scrolling with the
+    // court list -- whether you're sitting this one out matters as much as
+    // which court you're on, and shouldn't require scrolling past every
+    // court to find out.
+    const roundSubsBlocks = schedule.rounds.map((round) => {
+      const subs = Array.isArray(round.subs) ? round.subs : [];
+      return subs.length ? `Sitting out: ${subs.map(nameOrYou).join(', ')}` : '';
     });
     // Escaping "<" keeps a name like "</script>" from breaking out of the
     // inline script -- JS parses < back to the literal character, so
     // the embedded HTML round-trips unchanged.
     const roundsJson = JSON.stringify(roundBlocks).replace(/</g, '\\u003c');
+    const subsJson = JSON.stringify(roundSubsBlocks).replace(/</g, '\\u003c');
     // Reload target once more rounds exist -- extending needs a real server
     // round-trip regardless (it runs the scheduling algorithm), unlike plain
     // Prev/Next, so this one stays a page reload rather than more client JS
@@ -1783,15 +1800,16 @@ async function handleWatchView(c) {
       + (group ? `&g=${encodeURIComponent(group)}` : '');
 
     inner = `<h1 id="rh">Round ${roundNo} / ${total}</h1>`
-      + `<div class="sub">${escapeHtml(displayCode)}</div>`
       + `<div id="courts">${roundBlocks[roundNo - 1]}</div>`
-      + `<nav><a id="pv" href="#">‹ Prev</a><a id="nx" href="#">Next ›</a></nav>`
+      + `<div id="footer"><div id="subsbar">${roundSubsBlocks[roundNo - 1]}</div>`
+      + `<nav><a id="pv" href="#">‹ Prev</a><a id="nx" href="#">Next ›</a></nav></div>`
       + `<script>(function(){`
       + `var CODE=${JSON.stringify(displayCode)},NEXT=${JSON.stringify(nextUrl)};`
-      + `var R=${roundsJson},i=${roundNo - 1},t=R.length;`
+      + `var R=${roundsJson},S=${subsJson},i=${roundNo - 1},t=R.length;`
       + `var h=document.getElementById('rh'),c=document.getElementById('courts'),`
+      + `sb=document.getElementById('subsbar'),`
       + `pv=document.getElementById('pv'),nx=document.getElementById('nx');`
-      + `function draw(){h.textContent='Round '+(i+1)+' / '+t;c.innerHTML=R[i];`
+      + `function draw(){h.textContent='Round '+(i+1)+' / '+t;c.innerHTML=R[i];sb.textContent=S[i];`
       + `pv.className=i>0?'':'off';`
       + `if(i<t-1){nx.className='';nx.textContent='Next ›';nx.onclick=goNext;}`
       + `else{nx.className='';nx.textContent='+5 rounds';nx.onclick=goExtend;}}`
